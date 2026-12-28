@@ -1,0 +1,5 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/feedback}
+    username: ${DB_USER:feedback}
+    password: ${DB_PASSWORD:feedback}
