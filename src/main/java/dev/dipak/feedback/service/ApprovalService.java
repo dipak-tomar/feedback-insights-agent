@@ -57,7 +57,7 @@ public class ApprovalService {
     }
 
     private PendingAction load(CurrentUser manager, long id) {
-        PendingAction action = actions.findByIdAndBusinessId(id, manager.businessId())
+        PendingAction action = actions.lockByIdAndBusinessId(id, manager.businessId())
                 .orElseThrow(() -> new NotFoundException("action " + id + " not found"));
         if (action.getStatus() != ActionStatus.PENDING) {
             throw new IllegalStateException("action " + id + " was already " + action.getStatus());

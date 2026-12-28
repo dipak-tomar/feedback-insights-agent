@@ -18,11 +18,12 @@ spring:
 
 app:
   jwt:
-    # Development default only. Set APP_JWT_SECRET (32+ bytes) anywhere real.
-    secret: ${APP_JWT_SECRET:dev-only-secret-change-me-0123456789abcdef}
+    # Required: at least 32 bytes. The application refuses to start without it.
+    secret: ${APP_JWT_SECRET:}
     ttl: 1h
   seed:
-    enabled: true
+    enabled: false          # turned on by the "demo" profile only
+    password: ${DEMO_PASSWORD:}   # blank = a random password is generated and logged once
 
 agent:
   model: scripted            # scripted | anthropic

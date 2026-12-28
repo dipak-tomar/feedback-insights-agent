@@ -11,7 +11,7 @@ with guardrails. It is not a product.
 | Area | Detail |
 |---|---|
 | API | `POST /api/auth/login`, `POST/GET /api/feedback`, `GET /api/feedback/recent`, `GET /api/feedback/sentiment`, `POST /api/agent/ask`, `GET /api/approvals`, `POST /api/approvals/{id}/approve` and `/reject` |
-| Auth | Stateless JWT (HS256, Spring Security resource server). Roles `ANALYST` and `MANAGER`; only managers can list or decide approvals (`@PreAuthorize`). Passwords are BCrypt hashes. |
+| Auth | Stateless JWT (HS256, Spring Security resource server; the signing secret must be supplied, there is no default). Roles `ANALYST` and `MANAGER`; only managers can list or decide approvals (`@PreAuthorize`). Passwords are BCrypt hashes. |
 | Tenancy | Each user belongs to one business, taken from the signed token. Every repository query is filtered by that id, so one business cannot read or approve another's rows. |
 | Persistence | Spring Data JPA + Hibernate, Flyway migration `V1__init.sql`, H2 (PostgreSQL mode) by default, PostgreSQL with `--spring.profiles.active=postgres`. |
 | N+1 control | Tags are a lazy collection. `FeedbackService.recentWithTags` loads them with a two-query pattern (page the ids, then one join fetch). `NPlusOneTest` counts the SQL statements Hibernate really prepares: 11 for the naive listing of 10 rows (1 + 10), 2 for the fix with 40 rows. |
@@ -24,15 +24,18 @@ with guardrails. It is not a product.
 Needs JDK 17 and Maven.
 
 ```bash
-mvn test                      # 31 tests, no external services
-mvn spring-boot:run           # H2 in memory, demo data seeded
+mvn test                      # no external services
+export APP_JWT_SECRET=$(openssl rand -hex 32)      # required, 32+ bytes; the app will not start without it
+mvn spring-boot:run -Dspring-boot.run.profiles=demo   # H2 in memory, demo data seeded
 ```
 
-Demo users (password `demo-pass`, development only): `acme-analyst`, `acme-manager`, `globex-analyst`, `globex-manager`.
+The `demo` profile seeds two businesses and four users: `acme-analyst`, `acme-manager`, `globex-analyst`,
+`globex-manager`. Their password is `DEMO_PASSWORD` if you set it, otherwise a random one that is printed once in the
+start-up log. Nothing is seeded without the `demo` profile.
 
 ```bash
 TOKEN=$(curl -s -X POST localhost:8080/api/auth/login -H 'content-type: application/json' \
-  -d '{"username":"acme-analyst","password":"demo-pass"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['token'])")
+  -d "{\"username\":\"acme-analyst\",\"password\":\"$DEMO_PASSWORD\"}" | python3 -c "import sys,json;print(json.load(sys.stdin)['token'])")
 
 curl -s "localhost:8080/api/feedback?maxRating=2&size=2" -H "Authorization: Bearer $TOKEN"
 curl -s -X POST localhost:8080/api/agent/ask -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
@@ -44,7 +47,7 @@ curl -s -X POST localhost:8080/api/agent/ask -H "Authorization: Bearer $TOKEN" -
 
 ```bash
 psql -c "create user feedback password 'feedback'" -c "create database feedback owner feedback"
-DB_URL=jdbc:postgresql://localhost:5432/feedback mvn spring-boot:run -Dspring-boot.run.profiles=postgres
+DB_URL=jdbc:postgresql://localhost:5432/feedback mvn spring-boot:run -Dspring-boot.run.profiles=postgres,demo
 ```
 
 The same demo flow (login, search, agent proposal, manager approval, row in `followup_task`) was run against a local
@@ -57,21 +60,20 @@ export ANTHROPIC_API_KEY=...          # never commit this
 mvn spring-boot:run -Dspring-boot.run.arguments=--agent.model=anthropic
 ```
 
-Set `APP_JWT_SECRET` (32+ bytes) for anything other than local use; the built-in default is for development.
 
 ## Tests
 
-31 tests (JUnit 5, Mockito-free: real Spring context, MockMvc, AssertJ):
+JUnit 5 with a real Spring context, MockMvc and AssertJ (no mocking library):
 
 - `AuthAndRolesTest`: login, 401s, manager-only endpoints.
 - `FeedbackApiTest`: validation, sentiment, filters and paging, tenant isolation.
 - `NPlusOneTest`: statement counts with Hibernate statistics.
 - `AgentServiceTest`: unknown tool, invalid input, queue-not-execute, de-duplication, step cap, model failure,
-  truncation, a prompt-injection scenario where the model tries to act on another business's feedback (the proposal is
+  truncation, customer text that tries to close the untrusted tag (`<` is escaped), a prompt-injection scenario where the model tries to act on another business's feedback (the proposal is
   queued, the search never exposes foreign rows, and approval is refused with status `FAILED`), approve-once.
-- `ApprovalFlowTest`: the same flow over HTTP.
+- `ApprovalFlowTest`: the same flow over HTTP, plus two managers approving the same action at once (one gets 200, one gets 409, one task is created; the decision takes a row lock).
 - `AnthropicChatModelTest`: request shape, tool-result grouping, response parsing, HTTP errors, missing key.
-- `SchemaValidatorTest`, `DemoSeederTest`.
+- `SchemaValidatorTest`, `DemoSeederTest` (configured seed password, no hardcoded one), `JwtPropertiesTest` (no start without a secret).
 
 ## Limits
 

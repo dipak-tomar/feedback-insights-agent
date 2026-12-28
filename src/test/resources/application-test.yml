@@ -1,4 +1,6 @@
 app:
+  jwt:
+    secret: test-only-secret-0123456789-abcdefghijklmnop
   seed:
     enabled: false
 spring:

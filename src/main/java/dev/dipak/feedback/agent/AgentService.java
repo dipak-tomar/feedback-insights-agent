@@ -110,8 +110,10 @@ public class AgentService {
 
     /** Fences tool output as data and caps its size before it goes back to the model. */
     String wrap(String output) {
-        String body = output.length() > props.maxToolResultChars()
-                ? output.substring(0, props.maxToolResultChars()) + "...[truncated]" : output;
+        // "<" becomes the JSON escape \u003c so customer text cannot close the tag and fake instructions outside it.
+        String safe = output.replace("<", "\\u003c");
+        String body = safe.length() > props.maxToolResultChars()
+                ? safe.substring(0, props.maxToolResultChars()) + "...[truncated]" : safe;
         return "<tool_result untrusted=\"true\">" + body + "</tool_result>";
     }
 }

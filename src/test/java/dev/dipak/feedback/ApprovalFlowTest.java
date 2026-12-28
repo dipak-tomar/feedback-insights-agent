@@ -48,6 +48,30 @@ class ApprovalFlowTest extends IntegrationTestBase {
     }
 
     @Test
+    void twoManagersApprovingTheSameActionCreateExactlyOneTask() throws Exception {
+        Feedback bad = addFeedback(acme, 1, "Rude");
+        var action = pending.save(new dev.dipak.feedback.domain.PendingAction(acme.getId(), "create_followup_task",
+                "{\"feedback_id\":" + bad.getId() + ",\"note\":\"once\"}", "acme-analyst"));
+        String manager = token("acme-manager");
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            results.add(pool.submit(() -> {
+                start.await();
+                return mvc.perform(bearer(post("/api/approvals/" + action.getId() + "/approve"), manager))
+                        .andReturn().getResponse().getStatus();
+            }));
+        }
+        start.countDown();
+        java.util.List<Integer> statuses = new java.util.ArrayList<>();
+        for (var f : results) statuses.add(f.get(20, java.util.concurrent.TimeUnit.SECONDS));
+        pool.shutdown();
+        assertThat(statuses).containsExactlyInAnyOrder(200, 409);
+        assertThat(tasks.findAll()).hasSize(1);
+    }
+
+    @Test
     void rejectingLeavesNoTask() throws Exception {
         addFeedback(acme, 2, "Slow");
         mvc.perform(bearer(post("/api/agent/ask"), token("acme-analyst")).contentType(MediaType.APPLICATION_JSON)
